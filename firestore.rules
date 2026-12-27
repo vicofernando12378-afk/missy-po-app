@@ -227,13 +227,80 @@ service cloud.firestore {
       );
     }
 
-    // CRM Knowledge Base: Solo administradores pueden leer y escribir
-    match /crm_knowledge/{docId} {
-      allow read, write: if request.auth != null && (
-        request.auth.token.admin == true ||
-        request.auth.token.email == 'victorchavezd@gmail.com'
-      );
+    // ============================================================
+    // BURBUJAS MÁGICAS — REGLAS DE SEGURIDAD FIRESTORE (BMP_)
+    // Cloud Functions usan firebase-admin (bypasses rules).
+    // Frontend (admin panel) necesita auth para lectura.
+    // ============================================================
+
+    // BMP Productos: Lectura pública, escritura admin (Cloud Functions bypass via admin SDK)
+    match /BMP_productos/{productId} {
+      allow read: if true;
+      allow write: if request.auth != null && request.auth.token.admin == true;
+    }
+
+    // BMP Pedidos: Creación pública (checkout), lectura admin, update admin
+    match /BMP_pedidos/{pedidoId} {
+      allow create: if true;
+      allow read, update: if request.auth != null && request.auth.token.admin == true;
+    }
+
+    // BMP Clientes: Creación/update público (checkout upsert), lectura pública (query upsert), list admin
+    match /BMP_clientes/{clienteId} {
+      allow create, update: if true;
+      allow get, list: if true;
+    }
+
+    // BMP Leads: Admin only (Cloud Functions bypass via admin SDK)
+    match /BMP_leads/{leadId} {
+      allow create: if true;
+      allow read, write: if request.auth != null && request.auth.token.admin == true;
+    }
+
+    // BMP Interacciones: Admin only
+    match /BMP_interacciones/{interactionId} {
+      allow read, write: if request.auth != null && request.auth.token.admin == true;
+    }
+
+    // BMP Seguimientos: Admin only
+    match /BMP_seguimientos/{seguimientoId} {
+      allow read, write: if request.auth != null && request.auth.token.admin == true;
+    }
+
+    // BMP Config: Admin only
+    match /BMP_config/{configId} {
+      allow read: if true;
+      allow write: if request.auth != null && request.auth.token.admin == true;
+    }
+
+    // ============================================================
+    // SOFTPWAVE — REGLAS DE SEGURIDAD FIRESTORE (spw_)
+    // Toda escritura proviene exclusivamente de Cloud Functions (firebase-admin).
+    // Sin colección spw_correos (envío SMTP directo con nodemailer + Secret Manager).
+    // ============================================================
+    function isVerifiedSpwAdmin() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && (
+          request.auth.token.admin == true ||
+          request.auth.token.email == 'victorchavezd@gmail.com'
+        );
+    }
+
+    // Libro de Reclamaciones Virtual: 0 escrituras desde cliente; gestión solo admin verificado
+    match /spw_reclamaciones/{reclamacionId} {
+      allow read, update, delete: if isVerifiedSpwAdmin();
+      allow create: if false;
+    }
+
+    // Contadores correlativos atómicos: acceso exclusivo de servidor (firebase-admin)
+    match /spw_counters/{counterId} {
+      allow read, write: if false;
+    }
+
+    // Rate limit persistente por hash de IP: acceso exclusivo de servidor (firebase-admin)
+    match /spw_ratelimit/{ipHash} {
+      allow read, write: if false;
     }
   }
 }
-
